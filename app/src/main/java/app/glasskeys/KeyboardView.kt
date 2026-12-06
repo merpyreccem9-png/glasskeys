@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -32,12 +31,12 @@ class KeyboardView(context: Context) : View(context) {
     var listener: KeyboardListener? = null
 
     private var ru = true
-    private var symbols = false
+    private var layer = 0 // 0 letters, 1 symbols 1/2, 2 symbols 2/2
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
 
-    private var rows: List<List<Key>> = emptyList()
-    private var unitsWide = 11f
+    private var rows: List<Row> = emptyList()
+    private var scale = 1f
 
     private val handler = Handler(Looper.getMainLooper())
     private val pointerKeys = HashMap<Int, Key>()
@@ -46,20 +45,30 @@ class KeyboardView(context: Context) : View(context) {
     private val repeaters = HashMap<Int, Runnable>()
     private val longFired = HashSet<Int>()
 
+    private val font: Typeface = try {
+        resources.getFont(R.font.inter)
+    } catch (_: Throwable) {
+        Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(1f)
         color = Color.argb(40, 255, 255, 255)
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = font
+    }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        alpha = 150
+        textAlign = Paint.Align.RIGHT
+        typeface = font
     }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = dp(1.8f)
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         color = Color.WHITE
@@ -79,9 +88,11 @@ class KeyboardView(context: Context) : View(context) {
         rebuild()
     }
 
+    /** true = symbols page 1 (number fields), false = letters. */
     fun setSymbols(value: Boolean) {
-        if (symbols == value) return
-        symbols = value
+        val next = if (value) 1 else 0
+        if (layer == next) return
+        layer = next
         rebuild()
     }
 
@@ -97,22 +108,16 @@ class KeyboardView(context: Context) : View(context) {
 
     // ---- layout ---------------------------------------------------------------
 
-    private fun dp(v: Float) = v * resources.displayMetrics.density
-    private fun sp(v: Float) =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
-
     private fun rebuild() {
         clearTouchState()
-        val (r, w) = Layouts.build(ru, symbols)
-        rows = r
-        unitsWide = w
+        rows = Layouts.build(ru, layer)
         layoutKeys()
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val h = dp(10f + 4 * ROW_H + 3 * GAP_Y + 14f).toInt()
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), h)
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(w, (Layouts.REF_H * w / Layouts.REF_W).toInt())
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -121,31 +126,34 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun layoutKeys() {
         if (width == 0) return
-        val padX = dp(5f)
-        val gapX = dp(6f)
-        val gapY = dp(GAP_Y)
-        val rowH = dp(ROW_H)
-        val slot = (width - 2 * padX + gapX) / unitsWide
-        rows.forEachIndexed { r, row ->
-            val total = row.sumOf { it.weight.toDouble() }.toFloat()
-            var x = padX + (unitsWide - total) * slot / 2f
-            val y = dp(10f) + r * (rowH + gapY)
-            for (k in row) {
-                val w = k.weight * slot
-                k.rect.set(x, y, x + w - gapX, y + rowH)
-                x += w
+        scale = width / Layouts.REF_W
+        val s = scale
+        for (row in rows) {
+            var total = 0f
+            row.keys.forEachIndexed { i, k ->
+                total += k.w
+                if (i > 0) total += k.gapBefore ?: row.gap
+            }
+            var x = (Layouts.REF_W - total) / 2f
+            row.keys.forEachIndexed { i, k ->
+                if (i > 0) x += k.gapBefore ?: row.gap
+                k.rect.set(x * s, row.top * s, (x + k.w) * s, (row.top + row.h) * s)
+                x += k.w
             }
         }
+        strokePaint.strokeWidth = 2f * s
+        iconPaint.strokeWidth = 4.6f * s
     }
 
     // ---- drawing --------------------------------------------------------------
 
     private fun display(label: String): String =
-        if (shift != ShiftState.OFF && !symbols) label.uppercase() else label
+        if (shift != ShiftState.OFF && layer == 0) label.uppercase() else label
 
     override fun onDraw(c: Canvas) {
-        val radius = dp(11f)
-        for (row in rows) for (k in row) {
+        val s = scale
+        val radius = 22f * s
+        for (row in rows) for (k in row.keys) {
             val pressed = pressedKeys.contains(k)
             val isFn = k.type != KeyType.CHAR && k.type != KeyType.SPACE
 
@@ -153,7 +161,7 @@ class KeyboardView(context: Context) : View(context) {
                 keyPaint.color = Color.argb(if (pressed) 235 else 190, 92, 128, 170)
             } else {
                 var a = if (isFn) 38 else 54
-                if (k.type == KeyType.SPACE) a = 40
+                if (k.type == KeyType.SPACE) a = 44
                 if (k.type == KeyType.SHIFT && shift != ShiftState.OFF) a = 130
                 if (pressed) a += 60
                 keyPaint.color = Color.argb(a, 255, 255, 255)
@@ -164,9 +172,15 @@ class KeyboardView(context: Context) : View(context) {
             val cx = k.rect.centerX()
             val cy = k.rect.centerY()
             when (k.type) {
-                KeyType.CHAR -> drawLabel(c, display(k.label), cx, cy, 22f, 255)
-                KeyType.MODE -> drawLabel(c, k.label, cx, cy, 15f, 255)
-                KeyType.SPACE -> drawLabel(c, k.label, cx, cy, 13f, 140)
+                KeyType.CHAR -> {
+                    drawLabel(c, display(k.label), cx, cy, 58f * s, 255)
+                    if (k.alt != null && k.label != "," && k.label != ".") {
+                        hintPaint.textSize = 28f * s
+                        c.drawText(display(k.alt), k.rect.right - 12f * s, k.rect.top + 34f * s, hintPaint)
+                    }
+                }
+                KeyType.MODE, KeyType.PAGE -> drawLabel(c, k.label, cx, cy, 46f * s, 255)
+                KeyType.SPACE -> drawLabel(c, k.label, cx, cy, 38f * s, 140)
                 KeyType.SHIFT -> drawShift(c, cx, cy)
                 KeyType.BACKSPACE -> drawBackspace(c, cx, cy)
                 KeyType.LANG -> drawGlobe(c, cx, cy)
@@ -176,50 +190,50 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun drawLabel(c: Canvas, text: String, cx: Float, cy: Float, size: Float, alpha: Int) {
-        textPaint.textSize = sp(size)
+        textPaint.textSize = size
         textPaint.alpha = alpha
         val fm = textPaint.fontMetrics
         c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
     }
 
     private fun drawShift(c: Canvas, cx: Float, cy: Float) {
-        val s = dp(8.5f)
+        val u = 22f * scale
         path.reset()
-        path.moveTo(cx, cy - s)
-        path.lineTo(cx + s, cy)
-        path.lineTo(cx + s * 0.45f, cy)
-        path.lineTo(cx + s * 0.45f, cy + s * 0.8f)
-        path.lineTo(cx - s * 0.45f, cy + s * 0.8f)
-        path.lineTo(cx - s * 0.45f, cy)
-        path.lineTo(cx - s, cy)
+        path.moveTo(cx, cy - u)
+        path.lineTo(cx + u, cy)
+        path.lineTo(cx + u * 0.45f, cy)
+        path.lineTo(cx + u * 0.45f, cy + u * 0.8f)
+        path.lineTo(cx - u * 0.45f, cy + u * 0.8f)
+        path.lineTo(cx - u * 0.45f, cy)
+        path.lineTo(cx - u, cy)
         path.close()
         iconPaint.style = if (shift == ShiftState.OFF) Paint.Style.STROKE else Paint.Style.FILL_AND_STROKE
         c.drawPath(path, iconPaint)
         if (shift == ShiftState.LOCK) {
             iconPaint.style = Paint.Style.STROKE
-            c.drawLine(cx - s * 0.45f, cy + s * 1.2f, cx + s * 0.45f, cy + s * 1.2f, iconPaint)
+            c.drawLine(cx - u * 0.45f, cy + u * 1.25f, cx + u * 0.45f, cy + u * 1.25f, iconPaint)
         }
         iconPaint.style = Paint.Style.STROKE
     }
 
     private fun drawBackspace(c: Canvas, cx: Float, cy: Float) {
-        val s = dp(10f)
+        val u = 26f * scale
         path.reset()
-        path.moveTo(cx - s, cy)
-        path.lineTo(cx - s * 0.4f, cy - s * 0.7f)
-        path.lineTo(cx + s, cy - s * 0.7f)
-        path.lineTo(cx + s, cy + s * 0.7f)
-        path.lineTo(cx - s * 0.4f, cy + s * 0.7f)
+        path.moveTo(cx - u, cy)
+        path.lineTo(cx - u * 0.4f, cy - u * 0.7f)
+        path.lineTo(cx + u, cy - u * 0.7f)
+        path.lineTo(cx + u, cy + u * 0.7f)
+        path.lineTo(cx - u * 0.4f, cy + u * 0.7f)
         path.close()
         c.drawPath(path, iconPaint)
-        val x = cx + s * 0.25f
-        val d = s * 0.28f
+        val x = cx + u * 0.25f
+        val d = u * 0.28f
         c.drawLine(x - d, cy - d, x + d, cy + d, iconPaint)
         c.drawLine(x - d, cy + d, x + d, cy - d, iconPaint)
     }
 
     private fun drawGlobe(c: Canvas, cx: Float, cy: Float) {
-        val r = dp(8.5f)
+        val r = 22f * scale
         c.drawCircle(cx, cy, r, iconPaint)
         oval.set(cx - r * 0.45f, cy - r, cx + r * 0.45f, cy + r)
         c.drawOval(oval, iconPaint)
@@ -227,23 +241,23 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun drawEnter(c: Canvas, cx: Float, cy: Float) {
-        val s = dp(9f)
+        val u = 24f * scale
         path.reset()
-        path.moveTo(cx + s, cy - s * 0.6f)
-        path.lineTo(cx + s, cy + s * 0.2f)
-        path.lineTo(cx - s, cy + s * 0.2f)
-        path.moveTo(cx - s + s * 0.55f, cy - s * 0.35f)
-        path.lineTo(cx - s, cy + s * 0.2f)
-        path.lineTo(cx - s + s * 0.55f, cy + s * 0.75f)
+        path.moveTo(cx + u, cy - u * 0.6f)
+        path.lineTo(cx + u, cy + u * 0.2f)
+        path.lineTo(cx - u, cy + u * 0.2f)
+        path.moveTo(cx - u + u * 0.55f, cy - u * 0.35f)
+        path.lineTo(cx - u, cy + u * 0.2f)
+        path.lineTo(cx - u + u * 0.55f, cy + u * 0.75f)
         c.drawPath(path, iconPaint)
     }
 
     // ---- touch ----------------------------------------------------------------
 
     private fun keyAt(x: Float, y: Float): Key? {
-        val gx = dp(3f)
-        val gy = dp(4.5f)
-        for (row in rows) for (k in row) {
+        val gx = 9f * scale
+        val gy = 17f * scale
+        for (row in rows) for (k in row.keys) {
             val r = k.rect
             if (x >= r.left - gx && x <= r.right + gx && y >= r.top - gy && y <= r.bottom + gy) return k
         }
@@ -302,12 +316,16 @@ class KeyboardView(context: Context) : View(context) {
                 KeyType.CHAR -> if (k.alt != null) emit(k.label)
                 KeyType.SHIFT -> tapShift()
                 KeyType.MODE -> {
-                    symbols = !symbols
+                    layer = if (layer == 0) 1 else 0
+                    rebuild()
+                }
+                KeyType.PAGE -> {
+                    layer = if (layer == 1) 2 else 1
                     rebuild()
                 }
                 KeyType.LANG -> {
                     ru = !ru
-                    symbols = false
+                    layer = 0
                     listener?.onLanguageChanged(ru)
                     rebuild()
                 }
@@ -322,9 +340,9 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     private fun emit(text: String, applyShift: Boolean = true) {
-        val out = if (applyShift && shift != ShiftState.OFF && !symbols) text.uppercase() else text
-        listener?.onText(out)
-        if (shift == ShiftState.ONCE) shift = ShiftState.OFF
+        val caps = applyShift && shift != ShiftState.OFF && layer == 0
+        listener?.onText(if (caps) text.uppercase() else text)
+        if (shift == ShiftState.ONCE && text.firstOrNull()?.isLetter() == true) shift = ShiftState.OFF
         listener?.onInputDone()
         invalidate()
     }
@@ -387,10 +405,5 @@ class KeyboardView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         clearTouchState()
         super.onDetachedFromWindow()
-    }
-
-    companion object {
-        private const val ROW_H = 47f
-        private const val GAP_Y = 9f
     }
 }
