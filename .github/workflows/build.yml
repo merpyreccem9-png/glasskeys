@@ -24,22 +24,24 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
+      - name: Build APKs
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+          gradle assembleRelease assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
 
       - name: Publish APK to Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest app/build/outputs/apk/debug/app-debug.apk \
-            --title "Latest build" --notes "Debug APK, install and enable in Settings."
+          cp app/build/outputs/apk/release/app-release.apk GlassKeys.apk
+          cp app/build/outputs/apk/debug/app-debug.apk GlassKeys-debug.apk
+          gh release create latest GlassKeys.apk GlassKeys-debug.apk \
+            --title "Latest build" --notes "GlassKeys.apk is the optimized build. If it misbehaves, try GlassKeys-debug.apk."
 
       - name: Report failure
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh issue create --title "Build failed" --body "$(grep -E '^(e:|w:|FAILURE|\* What|>|.*error)' build.log | head -n 60)" || true
+          gh issue create --title "Build failed" --body "$(grep -E '^(e:|FAILURE|\* What|>|.*rror)' build.log | head -n 70)" || true

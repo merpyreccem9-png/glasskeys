@@ -1,6 +1,9 @@
 package app.glasskeys
 
 import android.graphics.RectF
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 enum class KeyType { CHAR, SHIFT, BACKSPACE, MODE, PAGE, LANG, SPACE, ENTER }
 
@@ -13,6 +16,7 @@ class Key(
     val gapBefore: Float? = null,
 ) {
     val rect = RectF()
+    var pressed by mutableStateOf(false)
 }
 
 class Row(val keys: List<Key>, val top: Float, val h: Float, val gap: Float)
@@ -100,4 +104,30 @@ object Layouts {
         )
         return rows
     }
+}
+
+/** Fills Key.rect (in px) for a 1080-reference layout scaled by s. */
+fun layoutRows(rows: List<Row>, s: Float) {
+    for (row in rows) {
+        var total = 0f
+        row.keys.forEachIndexed { i, k ->
+            total += k.w
+            if (i > 0) total += k.gapBefore ?: row.gap
+        }
+        var x = (Layouts.REF_W - total) / 2f
+        row.keys.forEachIndexed { i, k ->
+            if (i > 0) x += k.gapBefore ?: row.gap
+            k.rect.set(x * s, row.top * s, (x + k.w) * s, (row.top + row.h) * s)
+            x += k.w
+        }
+    }
+}
+
+/** Layouts are built once per width so touch handling and drawing share the same Key objects. */
+class LayoutCache(private val scale: Float) {
+    private val map = HashMap<Int, List<Row>>()
+    fun get(ru: Boolean, layer: Int): List<Row> =
+        map.getOrPut(layer * 2 + if (ru) 1 else 0) {
+            Layouts.build(ru, layer).also { layoutRows(it, scale) }
+        }
 }
