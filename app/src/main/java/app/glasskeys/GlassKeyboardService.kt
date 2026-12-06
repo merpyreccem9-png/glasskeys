@@ -15,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -92,9 +91,7 @@ class GlassKeyboardService :
 
     private fun configureWindow() {
         val w = window?.window ?: return
-        WindowCompat.setDecorFitsSystemWindows(w, false)
-        w.navigationBarColor = AColor.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
+        // Keep the system navigation strip exactly as on the Samsung keyboard.
         w.setBackgroundDrawable(ColorDrawable(AColor.TRANSPARENT))
     }
 

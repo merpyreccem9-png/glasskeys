@@ -17,17 +17,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -109,7 +109,6 @@ fun KeyboardRoot(
 ) {
     val pal = remember(settings.theme) { palette(settings.theme) }
     val family = rememberKbFont(settings.font, settings.weight)
-    val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(10.dp)
     val fade = FADE_DP.dp
     val density = LocalDensity.current
 
@@ -121,6 +120,8 @@ fun KeyboardRoot(
             KeyStyle(pal, family, settings.weight, s, density)
         }
         val fadePx = with(density) { fade.toPx() }
+        // Same bottom padding as the Samsung keyboard (31 px of a 1080 px screen).
+        val navPad = with(density) { (31f * s).toDp() }
 
         SideEffect {
             controller.scale = s
@@ -199,6 +200,68 @@ private fun KeysArea(st: KbState, cache: LayoutCache, controller: KeyboardContro
                 for (i in 1..3) for (k in rows[i].keys) KeyCap(k, st, ks)
             }
         }
+
+        val pk = controller.popup
+        if (pk != null) KeyPopup(pk, st, ks)
+    }
+}
+
+/** iPhone-style magnified preview shown above the pressed key. */
+@Composable
+private fun KeyPopup(k: Key, st: KbState, ks: KeyStyle) {
+    val density = LocalDensity.current
+    val s = ks.s
+    val anim = remember(k) { Animatable(0.80f) }
+    LaunchedEffect(k) { anim.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 900f)) }
+
+    val r = k.rect
+    val bw = r.width() + 52f * s
+    val bh = 118f * s
+    val gap = 8f * s
+    val left = (r.centerX() - bw / 2f).coerceIn(6f * s, Layouts.REF_W * s - bw - 6f * s)
+    val top = r.top - bh - gap
+    val totalH = bh + gap + r.height()
+    val up = st.shift != ShiftState.OFF && st.layer == 0
+    val label = if (up) k.label.uppercase() else k.label
+    val fill = ks.pal.popup
+    val keyLeft = r.left - left
+
+    Box(
+        Modifier
+            .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+            .size(with(density) { bw.toDp() }, with(density) { totalH.toDp() })
+            .graphicsLayer {
+                scaleX = anim.value
+                scaleY = anim.value
+                alpha = ((anim.value - 0.80f) / 0.12f).coerceIn(0f, 1f)
+                transformOrigin = TransformOrigin(0.5f, 1f)
+            }
+            .drawBehind {
+                val big = CornerRadius(ks.radius * 1.3f)
+                drawRoundRect(fill, Offset.Zero, Size(size.width, bh), big)
+                drawRoundRect(fill, Offset(keyLeft, size.height - r.height()), Size(r.width(), r.height()), CornerRadius(ks.radius))
+                drawRect(
+                    fill,
+                    Offset(keyLeft, bh - big.x),
+                    Size(r.width(), size.height - r.height() - bh + big.x + ks.radius),
+                )
+            },
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(with(density) { bh.toDp() }),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                text = label,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = with(density) { (82f * s).toSp() },
+                    fontFamily = ks.family,
+                    fontWeight = FontWeight(ks.weight),
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -221,7 +284,7 @@ private fun KeyCap(k: Key, st: KbState, ks: KeyStyle) {
             .offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
             .size(with(density) { r.width().toDp() }, with(density) { r.height().toDp() })
             .graphicsLayer {
-                val sc = 1f - 0.06f * p
+                val sc = 1f - (if (k.type == KeyType.CHAR) 0.02f else 0.05f) * p
                 scaleX = sc
                 scaleY = sc
             }
@@ -282,6 +345,9 @@ private fun DrawScope.drawKey(ks: KeyStyle, p: Float, fn: Boolean, shiftOn: Bool
         accent -> Brush.verticalGradient(listOf(pal.accentTop, pal.accentBottom))
         fn -> Brush.verticalGradient(listOf(pal.fnTop, pal.fnBottom))
         else -> Brush.verticalGradient(listOf(pal.keyTop, pal.keyBottom))
+    }
+    if (pal.shadow.alpha > 0f) {
+        drawRoundRect(pal.shadow, topLeft = Offset(0f, 3f * ks.s), size = size, cornerRadius = corner)
     }
     drawRoundRect(fill, cornerRadius = corner)
     if (p > 0.01f) drawRoundRect(Color.White.copy(alpha = 0.17f * p), cornerRadius = corner)

@@ -10,6 +10,7 @@ class Palette(
     val text: Color, val hint: Color,
     val accentTop: Color, val accentBottom: Color,
     val shiftOnFill: Color, val shiftOnIcon: Color,
+    val popup: Color, val shadow: Color,
 )
 
 private val Accent1 = Color(0xFF6C9CD2)
@@ -26,6 +27,7 @@ fun palette(theme: Theme): Palette = when (theme) {
             Color.White.copy(.97f), Color.White.copy(.55f),
             Accent1.copy(.95f), Accent2.copy(.95f),
             Color.White.copy(.92f), Color(0xFF111418),
+            Color(0xFF7C8496).copy(.97f), Color.Transparent,
         )
     }
     Theme.BLACK_GLASS -> {
@@ -38,6 +40,7 @@ fun palette(theme: Theme): Palette = when (theme) {
             Color.White.copy(.95f), Color.White.copy(.50f),
             Accent1.copy(.90f), Accent2.copy(.90f),
             Color.White.copy(.90f), Color(0xFF0A0A0A),
+            Color(0xFF4A4C52).copy(.97f), Color.Transparent,
         )
     }
     Theme.BLACK -> {
@@ -50,6 +53,7 @@ fun palette(theme: Theme): Palette = when (theme) {
             Color.White, Color.White.copy(.50f),
             Color(0xFF3E6A99), Color(0xFF2F5580),
             Color.White.copy(.92f), Color(0xFF0A0A0A),
+            Color(0xFF4C4C50), Color.Black.copy(.55f),
         )
     }
     Theme.GRAY -> {
@@ -62,6 +66,7 @@ fun palette(theme: Theme): Palette = when (theme) {
             Color.White, Color.White.copy(.50f),
             Color(0xFF4A78A8), Color(0xFF3A6290),
             Color.White.copy(.92f), Color(0xFF0A0A0A),
+            Color(0xFF626268), Color.Black.copy(.40f),
         )
     }
 }

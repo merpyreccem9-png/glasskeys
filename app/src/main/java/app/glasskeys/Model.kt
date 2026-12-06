@@ -16,6 +16,12 @@ enum class Theme(val title: String) {
     GRAY("Серая"),
 }
 
+enum class SoundPack(val title: String) {
+    IOS("Тик (как на iPhone)"),
+    SOFT("Мягкий"),
+    MECH("Механический"),
+}
+
 enum class FontChoice(val title: String, val asset: String) {
     INTER("Inter (как на iPhone)", "fonts/inter.ttf"),
     MANROPE("Manrope", "fonts/manrope.ttf"),
@@ -31,6 +37,7 @@ data class KbSettings(
     val weight: Int = 500,
     val sound: Boolean = true,
     val volume: Float = 0.6f,
+    val soundPack: SoundPack = SoundPack.IOS,
     val haptic: Boolean = true,
     val autoCaps: Boolean = false,
     val blur: Boolean = false,
@@ -48,6 +55,7 @@ object SettingsStore {
             weight = p.getInt("weight", d.weight),
             sound = p.getBoolean("sound", d.sound),
             volume = p.getFloat("volume", d.volume),
+            soundPack = runCatching { SoundPack.valueOf(p.getString("soundPack", "") ?: "") }.getOrDefault(d.soundPack),
             haptic = p.getBoolean("haptic", d.haptic),
             autoCaps = p.getBoolean("autoCaps", d.autoCaps),
             blur = p.getBoolean("blur", d.blur),
@@ -61,6 +69,7 @@ object SettingsStore {
             .putInt("weight", s.weight)
             .putBoolean("sound", s.sound)
             .putFloat("volume", s.volume)
+            .putString("soundPack", s.soundPack.name)
             .putBoolean("haptic", s.haptic)
             .putBoolean("autoCaps", s.autoCaps)
             .putBoolean("blur", s.blur)

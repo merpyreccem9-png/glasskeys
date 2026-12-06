@@ -5,6 +5,9 @@ import android.media.AudioManager
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -30,6 +33,9 @@ class KeyboardController(
     var view: View? = null
     var rows: () -> List<Row> = { emptyList() }
     var scale = 1f
+
+    /** Key whose magnified preview bubble is currently shown (iPhone-style). */
+    var popup by mutableStateOf<Key?>(null)
 
     private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val sounds = KeySounds(ctx)
@@ -63,6 +69,7 @@ class KeyboardController(
         pointerKeys.values.forEach { it.pressed = false }
         pointerKeys.clear()
         longFired.clear()
+        popup = null
     }
 
     private fun keyAt(x: Float, y: Float): Key? {
@@ -82,6 +89,7 @@ class KeyboardController(
         k.pressed = true
         longFired.remove(id)
         feedback(k)
+        if (k.type == KeyType.CHAR) popup = k
         when (k.type) {
             KeyType.CHAR -> {
                 val alt = k.alt
@@ -106,6 +114,7 @@ class KeyboardController(
     private fun release(id: Long, cancelled: Boolean) {
         val k = pointerKeys.remove(id) ?: return
         k.pressed = false
+        if (popup === k) popup = null
         jobs.remove(id)?.cancel()
         val fired = longFired.remove(id)
         if (cancelled || fired) return
@@ -132,6 +141,7 @@ class KeyboardController(
             delay(ms)
             jobs.remove(id)
             longFired.add(id)
+            popup = null
             view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             action()
         }
@@ -173,7 +183,7 @@ class KeyboardController(
                 KeyType.BACKSPACE -> ClickKind.DELETE
                 else -> ClickKind.TAP
             }
-            sounds.play(kind, s.volume)
+            sounds.play(s.soundPack, kind, s.volume)
         }
         if (s.haptic) view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }

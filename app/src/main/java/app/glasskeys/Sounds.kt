@@ -18,15 +18,18 @@ class KeySounds(ctx: Context) {
         )
         .build()
 
-    private val tap = pool.load(ctx, R.raw.click_tap, 1)
-    private val space = pool.load(ctx, R.raw.click_space, 1)
-    private val delete = pool.load(ctx, R.raw.click_delete, 1)
+    private val ids = mapOf(
+        SoundPack.IOS to listOf(R.raw.click_ios_tap, R.raw.click_ios_space, R.raw.click_ios_delete),
+        SoundPack.SOFT to listOf(R.raw.click_soft_tap, R.raw.click_soft_space, R.raw.click_soft_delete),
+        SoundPack.MECH to listOf(R.raw.click_mech_tap, R.raw.click_mech_space, R.raw.click_mech_delete),
+    ).mapValues { (_, list) -> list.map { pool.load(ctx, it, 1) } }
 
-    fun play(kind: ClickKind, volume: Float) {
+    fun play(pack: SoundPack, kind: ClickKind, volume: Float) {
+        val list = ids[pack] ?: return
         val id = when (kind) {
-            ClickKind.TAP -> tap
-            ClickKind.SPACE -> space
-            ClickKind.DELETE -> delete
+            ClickKind.TAP -> list[0]
+            ClickKind.SPACE -> list[1]
+            ClickKind.DELETE -> list[2]
         }
         pool.play(id, volume, volume, 1, 0, 1f)
     }

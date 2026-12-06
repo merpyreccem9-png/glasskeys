@@ -175,6 +175,11 @@ private fun SettingsScreen() {
         Section("Поведение") {
             SwitchRow("Звук нажатий", "Не звучит, если телефон на беззвучном", s.sound) { update(s.copy(sound = it)) }
             if (s.sound) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (p in SoundPack.entries) {
+                        Pill(s.soundPack == p, { update(s.copy(soundPack = p)) }) { Label(p.title) }
+                    }
+                }
                 Slider(value = s.volume, onValueChange = { update(s.copy(volume = it)) }, valueRange = 0.1f..1f)
             }
             SwitchRow("Вибрация", null, s.haptic) { update(s.copy(haptic = it)) }
